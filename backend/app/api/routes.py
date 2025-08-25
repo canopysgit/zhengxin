@@ -8,6 +8,11 @@ import logging
 from datetime import datetime
 
 from app.config.settings import get_settings, Settings
+from app.services.pdf_service import pdf_processor
+from app.models.schemas import (
+    SystemInfoResponse, FileValidationResult, PDFExtractionResult,
+    BatchProcessingResult, ReportType
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,38 +72,15 @@ async def validate_files(
                 detail=f"文件数量超过限制，最多允许{settings.MAX_FILES_PER_BATCH}个文件"
             )
 
-        # 验证每个文件
+        # 使用PDF处理器验证每个文件
         total_size = 0
         file_info = []
 
         for file in files:
-            # 检查文件格式
-            if not file.filename.lower().endswith('.pdf'):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"不支持的文件格式: {file.filename}，仅支持PDF文件"
-                )
-
-            # 读取文件大小
-            content = await file.read()
-            file_size = len(content)
-            total_size += file_size
-
-            # 验证单个文件大小
-            if not settings.validate_file_size(file_size):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"文件 {file.filename} 大小超过限制，最大允许{settings.MAX_FILE_SIZE / 1024 / 1024:.1f}MB"
-                )
-
-            file_info.append({
-                "filename": file.filename,
-                "size_mb": round(file_size / 1024 / 1024, 2),
-                "status": "valid"
-            })
-
-            # 重置文件指针
-            await file.seek(0)
+            # 使用PDF处理器进行详细验证
+            validation_result = await pdf_processor.validate_pdf_file(file)
+            file_info.append(validation_result)
+            total_size += validation_result["size_bytes"]
 
         # 验证批次总大小
         is_valid, message = settings.validate_batch_size(total_size, len(files))
@@ -120,6 +102,38 @@ async def validate_files(
     except Exception as e:
         logger.error(f"文件验证失败: {e}")
         raise HTTPException(status_code=500, detail="文件验证过程中发生错误")
+
+
+@router.post("/extract-text", summary="提取PDF文本内容")
+async def extract_pdf_text(
+    files: List[UploadFile] = File(...),
+    report_type: str = Form(...),
+    settings: Settings = Depends(get_settings)
+):
+    """提取PDF文件的文本内容（用于测试和调试）"""
+    try:
+        # 验证报告类型
+        if report_type not in ["personal", "corporate"]:
+            raise HTTPException(
+                status_code=400,
+                detail="无效的报告类型，支持的类型: personal, corporate"
+            )
+
+        # 使用PDF处理器批量提取文本
+        result = await pdf_processor.batch_process_files(files)
+
+        return {
+            "status": "completed",
+            "message": "PDF文本提取完成",
+            "report_type": report_type,
+            "extraction_results": result
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"PDF文本提取失败: {e}")
+        raise HTTPException(status_code=500, detail="PDF文本提取过程中发生错误")
 
 
 @router.post("/process-reports", summary="处理征信报告")
