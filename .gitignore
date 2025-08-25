@@ -144,6 +144,9 @@ logs/
 .env
 config.ini
 
+# API密钥文档
+api-keys.md
+
 # 测试文件
 test_files/
 sample_pdfs/

@@ -179,3 +179,121 @@ class ErrorResponse(BaseModel):
     message: str
     detail: Optional[str] = None
     timestamp: Optional[str] = None
+
+
+# AI服务相关模型
+class AIExtractionResult(BaseModel):
+    """AI提取结果"""
+    status: str
+    data: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    processing_time: Optional[float] = None
+    model_used: Optional[str] = None
+    timestamp: str
+
+
+class PersonalCreditBasicInfo(BaseModel):
+    """个人征信基本信息"""
+    name: Optional[str] = None
+    id_number: Optional[str] = None
+    report_date: Optional[str] = None
+    report_number: Optional[str] = None
+
+
+class PersonalCreditSummary(BaseModel):
+    """个人征信摘要"""
+    credit_score: Optional[str] = None
+    credit_level: Optional[str] = None
+    total_accounts: Optional[int] = None
+    overdue_accounts: Optional[int] = None
+
+
+class PersonalAccountInfo(BaseModel):
+    """个人账户信息"""
+    account_type: Optional[str] = None
+    institution: Optional[str] = None
+    account_status: Optional[str] = None
+    credit_limit: Optional[float] = None
+    balance: Optional[float] = None
+    overdue_amount: Optional[float] = None
+
+
+class PersonalQueryRecord(BaseModel):
+    """个人查询记录"""
+    query_date: Optional[str] = None
+    query_institution: Optional[str] = None
+    query_reason: Optional[str] = None
+
+
+class PersonalCreditData(BaseModel):
+    """个人征信数据"""
+    basic_info: PersonalCreditBasicInfo
+    credit_summary: PersonalCreditSummary
+    account_info: List[PersonalAccountInfo]
+    query_records: List[PersonalQueryRecord]
+
+
+class CompanyInfo(BaseModel):
+    """企业基本信息"""
+    company_name: Optional[str] = None
+    unified_credit_code: Optional[str] = None
+    registration_number: Optional[str] = None
+    legal_representative: Optional[str] = None
+    registered_capital: Optional[str] = None
+    establishment_date: Optional[str] = None
+    business_scope: Optional[str] = None
+
+
+class CorporateCreditSummary(BaseModel):
+    """企业征信摘要"""
+    credit_rating: Optional[str] = None
+    risk_level: Optional[str] = None
+    total_credit_amount: Optional[float] = None
+    used_credit_amount: Optional[float] = None
+    overdue_amount: Optional[float] = None
+
+
+class BusinessInfo(BaseModel):
+    """企业经营信息"""
+    industry: Optional[str] = None
+    business_status: Optional[str] = None
+    annual_revenue: Optional[float] = None
+    employee_count: Optional[int] = None
+    main_business: Optional[str] = None
+
+
+class FinancialInfo(BaseModel):
+    """财务信息"""
+    year: Optional[str] = None
+    revenue: Optional[float] = None
+    profit: Optional[float] = None
+    assets: Optional[float] = None
+    liabilities: Optional[float] = None
+
+
+class CreditRecord(BaseModel):
+    """授信记录"""
+    institution: Optional[str] = None
+    credit_type: Optional[str] = None
+    credit_amount: Optional[float] = None
+    status: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+
+
+class CorporateCreditData(BaseModel):
+    """企业征信数据"""
+    company_info: CompanyInfo
+    credit_summary: CorporateCreditSummary
+    business_info: BusinessInfo
+    financial_info: List[FinancialInfo]
+    credit_records: List[CreditRecord]
+
+
+class AIServiceTestResult(BaseModel):
+    """AI服务测试结果"""
+    status: str
+    message: str
+    model: Optional[str] = None
+    response: Optional[str] = None
+    timestamp: str
