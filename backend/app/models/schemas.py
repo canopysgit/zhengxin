@@ -297,3 +297,192 @@ class AIServiceTestResult(BaseModel):
     model: Optional[str] = None
     response: Optional[str] = None
     timestamp: str
+
+
+# 新的个人征信数据模型（按照提示词要求）
+
+class CreditSummary(BaseModel):
+    """信贷摘要"""
+    total_items_in_report: int = 0
+    extracted_unsettled_with_balance: int = 0
+    extracted_unsettled_zero_balance: int = 0
+    identified_settled: int = 0
+    verification_status: str = "待核验"
+
+
+class GuaranteeSummary(BaseModel):
+    """担保责任摘要"""
+    total_items_in_report: int = 0
+    extracted_count: int = 0
+    verification_status: str = "待核验"
+
+
+class UnsettledLoanRecord(BaseModel):
+    """未结清贷款记录"""
+    lending_institution: Optional[str] = None
+    loan_type: Optional[str] = None
+    issue_date: Optional[str] = None
+    due_date: Optional[str] = None
+    loan_amount_in_yuan: Optional[float] = None
+    balance_in_yuan: Optional[float] = None
+    currency: Optional[str] = "人民币"
+
+
+class UnsettledCreditLineRecord(BaseModel):
+    """未结清授信记录"""
+    lending_institution: Optional[str] = None
+    credit_line_type: Optional[str] = None
+    expiry_date: Optional[str] = None
+    credit_limit_in_yuan: Optional[float] = None
+    balance_in_yuan: Optional[float] = None
+    currency: Optional[str] = "人民币"
+
+
+class OtherBusinessRecord(BaseModel):
+    """其他业务记录"""
+    lending_institution: Optional[str] = None
+    business_type: Optional[str] = None
+    issue_date: Optional[str] = None
+    due_date: Optional[str] = None
+    total_amount_in_yuan: Optional[float] = None
+    balance_in_yuan: Optional[float] = None
+    currency: Optional[str] = "人民币"
+
+
+class GuaranteeResponsibilityRecord(BaseModel):
+    """相关还款责任记录"""
+    responsibility_type: Optional[str] = None
+    guaranteed_entity: Optional[str] = None
+    lending_institution: Optional[str] = None
+    guaranteed_amount_in_yuan: Optional[float] = None
+    loan_balance_in_yuan: Optional[float] = None
+    contract_id: Optional[str] = None
+
+
+class UnsettledLoans(BaseModel):
+    """未结清贷款"""
+    summary: CreditSummary
+    records: List[UnsettledLoanRecord] = Field(default_factory=list)
+
+
+class UnsettledCreditLines(BaseModel):
+    """未结清授信"""
+    summary: CreditSummary
+    records: List[UnsettledCreditLineRecord] = Field(default_factory=list)
+
+
+class OtherUnsettledBusiness(BaseModel):
+    """其他未结清业务"""
+    summary: CreditSummary
+    records: List[OtherBusinessRecord] = Field(default_factory=list)
+
+
+class GuaranteeResponsibilities(BaseModel):
+    """相关还款责任"""
+    summary: GuaranteeSummary
+    records: List[GuaranteeResponsibilityRecord] = Field(default_factory=list)
+
+
+class UnsettledCreditInfo(BaseModel):
+    """未结清信贷信息"""
+    unsettled_loans: UnsettledLoans
+    unsettled_credit_lines: UnsettledCreditLines
+    other_unsettled_business: OtherUnsettledBusiness
+    guarantee_responsibilities: GuaranteeResponsibilities
+
+
+class PersonalCreditData(BaseModel):
+    """个人征信数据（新格式）"""
+    report_number: str
+    report_time: str
+    name: str
+    unsettled_credit_info: UnsettledCreditInfo
+
+
+# 企业征信数据模型（新格式）
+
+class ShortTermLoan(BaseModel):
+    """短期借款记录"""
+    lending_institution: str
+    account_number: str
+    balance_in_ten_thousand_yuan: float
+    due_date: str
+
+
+class LongTermLoan(BaseModel):
+    """中长期借款记录"""
+    lending_institution: str
+    account_number: str
+    balance_in_ten_thousand_yuan: float
+    due_date: str
+
+
+class CreditLine(BaseModel):
+    """授信记录"""
+    lending_institution: str
+    lending_number: str
+    balance_in_ten_thousand_yuan: float
+    due_date: str
+
+
+class DiscountingRecord(BaseModel):
+    """贴现记录"""
+    lending_institution: str
+    five_category_classification: str
+    account_count: int
+    discount_amount_in_ten_thousand_yuan: float
+
+
+class BankGuaranteeRecord(BaseModel):
+    """银行保函及其他业务记录"""
+    lending_institution: str
+    business_type: str
+    five_category_classification: str
+    account_count: int
+    advance_payment_indicator: str
+
+
+class ShortTermLoans(BaseModel):
+    """短期借款"""
+    count: int
+    loans: List[ShortTermLoan] = Field(default_factory=list)
+
+
+class LongTermLoans(BaseModel):
+    """中长期借款"""
+    count: int
+    loans: List[LongTermLoan] = Field(default_factory=list)
+
+
+class CreditLines(BaseModel):
+    """授信信息"""
+    count: int
+    lines: List[CreditLine] = Field(default_factory=list)
+
+
+class UnsettledLoansEnterprise(BaseModel):
+    """企业未结清贷款"""
+    short_term_loans: ShortTermLoans
+    long_term_loans: LongTermLoans
+    credit_lines: CreditLines
+
+
+class Discounting(BaseModel):
+    """贴现"""
+    count: int
+    records: List[DiscountingRecord] = Field(default_factory=list)
+
+
+class BankGuaranteesAndOther(BaseModel):
+    """银行保函及其他业务"""
+    count: int
+    records: List[BankGuaranteeRecord] = Field(default_factory=list)
+
+
+class EnterpriseCreditData(BaseModel):
+    """企业征信数据（新格式）"""
+    company_name: str
+    report_time: str
+    unsettled_loans: UnsettledLoansEnterprise
+    discounting: Discounting
+    bank_guarantees_and_other: BankGuaranteesAndOther

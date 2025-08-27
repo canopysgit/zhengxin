@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>征信报告处理工具</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus/dist/index.full.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; background: #f5f7fa; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .section-card { margin-bottom: 20px; }
+        .json-display { background: #fafafa; border: 1px solid #ddd; padding: 15px; 
+                       font-family: monospace; max-height: 400px; overflow-y: auto; 
+                       white-space: pre-wrap; border-radius: 4px; }
+        .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+                       gap: 15px; margin-bottom: 20px; }
+        .summary-item { background: #f8f9fa; padding: 15px; border-radius: 6px; 
+                       border-left: 4px solid #409eff; }
+        .summary-label { font-size: 12px; color: #909399; margin-bottom: 5px; }
+        .summary-value { font-size: 18px; font-weight: 600; color: #303133; }
+        .upload-area { border: 2px dashed #ddd; border-radius: 8px; padding: 40px; 
+                      text-align: center; cursor: pointer; transition: all 0.3s; }
+        .upload-area:hover { border-color: #409eff; background: #f0f9ff; }
+        .upload-area.dragover { border-color: #409eff; background: #e6f7ff; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <div class="header">
+                <h1>征信报告处理工具</h1>
+                <p>智能提取征信数据，自动同步到飞书多维表格</p>
+            </div>
+
+            <!-- 报告类型选择 -->
+            <el-card class="section-card">
+                <template #header>📋 报告类型选择</template>
+                <el-radio-group v-model="reportType">
+                    <el-radio value="personal">个人征信报告</el-radio>
+                    <el-radio value="corporate">企业征信报告</el-radio>
+                </el-radio-group>
+            </el-card>
+
+            <!-- 文件上传 -->
+            <el-card class="section-card">
+                <template #header>📁 文件上传</template>
+                <div class="upload-area" 
+                     @click="triggerFileInput"
+                     @dragover.prevent="handleDragOver"
+                     @dragleave.prevent="handleDragLeave"
+                     @drop.prevent="handleDrop"
+                     :class="{ dragover: isDragOver }">
+                    <div style="font-size: 48px; color: #c0c4cc; margin-bottom: 15px;">📄</div>
+                    <div v-if="!selectedFile">
+                        <div style="font-size: 16px; margin-bottom: 10px;">拖拽PDF文件到此处或<em style="cursor: pointer;">点击选择文件</em></div>
+                        <div style="color: #909399;">仅支持PDF格式，文件大小不超过10MB</div>
+                    </div>
+                    <div v-else style="color: #409eff; font-weight: 600;">
+                        已选择文件: {{ selectedFile.name }}
+                    </div>
+                </div>
+                <input ref="fileInput" type="file" accept=".pdf" @change="handleFileSelect" style="display: none;">
+                
+                <div style="text-align: center; margin-top: 20px;">
+                    <el-button 
+                        type="primary" 
+                        size="large"
+                        :disabled="!selectedFile || isProcessing"
+                        :loading="isProcessing"
+                        @click="startProcess">
+                        {{ isProcessing ? '处理中...' : '开始处理' }}
+                    </el-button>
+                </div>
+            </el-card>
+
+            <!-- 处理状态 -->
+            <el-card v-if="showStatus" class="section-card">
+                <template #header>📊 处理状态</template>
+                <div style="padding: 10px 0;">
+                    <div style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #409eff;">
+                        当前步骤: {{ currentStep }}
+                    </div>
+                    <el-progress :percentage="progress" :status="progressStatus" :stroke-width="8"></el-progress>
+                    <div style="margin-top: 15px; color: #606266;">{{ statusMessage }}</div>
+                    <div v-if="hasError" style="margin-top: 15px;">
+                        <el-button type="danger" @click="retryProcess">重试</el-button>
+                    </div>
+                </div>
+            </el-card>
+
+            <!-- JSON展示 -->
+            <el-card v-if="extractedData" class="section-card">
+                <template #header>📋 提取结果</template>
+                
+                <!-- 数据汇总 -->
+                <div class="summary-grid">
+                    <div v-for="item in dataSummary" :key="item.label" class="summary-item">
+                        <div class="summary-label">{{ item.label }}</div>
+                        <div class="summary-value">{{ item.value }}</div>
+                    </div>
+                </div>
+                
+                <!-- JSON内容 -->
+                <div class="json-display">{{ formattedJson }}</div>
+                
+                <!-- 操作按钮 -->
+                <div style="margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
+                    <el-button type="primary" @click="copyJson">一键复制</el-button>
+                    <el-button type="success" @click="downloadJson">下载JSON</el-button>
+                    <el-button v-if="feishuRecordId" type="info" @click="openFeishu">查看飞书表格</el-button>
+                    <el-button @click="resetProcess">重新处理</el-button>
+                </div>
+            </el-card>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, nextTick } = Vue;
+        const { ElMessage } = ElementPlus;
+
+        createApp({
+            setup() {
+                const API_BASE = 'http://localhost:8000/api';
+                
+                // 响应式数据
+                const reportType = ref('personal');
+                const selectedFile = ref(null);
+                const isDragOver = ref(false);
+                const isProcessing = ref(false);
+                const showStatus = ref(false);
+                const currentStep = ref('');
+                const progress = ref(0);
+                const progressStatus = ref('');
+                const statusMessage = ref('');
+                const hasError = ref(false);
+                const extractedData = ref(null);
+                const feishuRecordId = ref('');
+                const fileInput = ref(null);
+
+                // 计算属性
+                const formattedJson = computed(() => {
+                    return extractedData.value ? JSON.stringify(extractedData.value, null, 2) : '';
+                });
+
+                const dataSummary = computed(() => {
+                    if (!extractedData.value) return [];
+                    
+                    const summary = [];
+                    
+                    if (extractedData.value.company_name) {
+                        summary.push({ label: '公司名称', value: extractedData.value.company_name });
+                    }
+                    if (extractedData.value.name) {
+                        summary.push({ label: '姓名', value: extractedData.value.name });
+                    }
+                    if (extractedData.value.report_time) {
+                        summary.push({ label: '报告时间', value: extractedData.value.report_time });
+                    }
+                    
+                    // 统计未结清记录
+                    if (extractedData.value.unsettled_credit_info) {
+                        const info = extractedData.value.unsettled_credit_info;
+                        if (info.unsettled_loans && info.unsettled_loans.records) {
+                            summary.push({ label: '未结清贷款', value: `${info.unsettled_loans.records.length}条` });
+                        }
+                        if (info.unsettled_credit_lines && info.unsettled_credit_lines.records) {
+                            summary.push({ label: '未结清授信', value: `${info.unsettled_credit_lines.records.length}条` });
+                        }
+                        if (info.guarantee_responsibilities && info.guarantee_responsibilities.records) {
+                            summary.push({ label: '担保责任', value: `${info.guarantee_responsibilities.records.length}条` });
+                        }
+                    }
+                    
+                    // 企业征信数据结构
+                    if (extractedData.value.unsettled_loans) {
+                        const loans = extractedData.value.unsettled_loans;
+                        if (loans.short_term_loans && loans.short_term_loans.loans) {
+                            summary.push({ label: '短期借款', value: `${loans.short_term_loans.count}条` });
+                        }
+                        if (loans.long_term_loans && loans.long_term_loans.loans) {
+                            summary.push({ label: '中长期借款', value: `${loans.long_term_loans.count}条` });
+                        }
+                        if (loans.credit_lines && loans.credit_lines.lines) {
+                            summary.push({ label: '授信额度', value: `${loans.credit_lines.count}条` });
+                        }
+                    }
+                    
+                    return summary;
+                });
+
+                // 方法
+                const updateStatus = (step, progressValue, message, status = '') => {
+                    currentStep.value = step;
+                    progress.value = progressValue;
+                    statusMessage.value = message;
+                    progressStatus.value = status;
+                };
+
+                const triggerFileInput = () => {
+                    // 确保只在用户明确点击且不在处理中时才触发
+                    if (fileInput.value && !isProcessing.value) {
+                        fileInput.value.click();
+                    }
+                };
+
+                const handleFileSelect = (event) => {
+                    const file = event.target.files[0];
+                    if (file) {
+                        selectedFile.value = file;
+                    }
+                };
+
+                const handleDragOver = (event) => {
+                    isDragOver.value = true;
+                };
+
+                const handleDragLeave = (event) => {
+                    isDragOver.value = false;
+                };
+
+                const handleDrop = (event) => {
+                    isDragOver.value = false;
+                    const files = event.dataTransfer.files;
+                    if (files.length > 0) {
+                        selectedFile.value = files[0];
+                    }
+                };
+
+                const startProcess = async () => {
+                    if (!selectedFile.value || isProcessing.value) return;
+                    
+                    isProcessing.value = true;
+                    showStatus.value = true;
+                    hasError.value = false;
+                    extractedData.value = null;
+                    feishuRecordId.value = '';
+                    
+                    try {
+                        updateStatus('PDF上传', 10, '正在上传文件...');
+                        
+                        const formData = new FormData();
+                        formData.append('files', selectedFile.value);
+                        formData.append('report_type', reportType.value);
+                        
+                        updateStatus('PDF解析', 30, '正在解析PDF文件...');
+                        updateStatus('AI提取', 50, '正在调用AI服务提取数据...');
+                        
+                        const response = await fetch(`${API_BASE}/process-reports`, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        
+                        const result = await response.json();
+
+                        if (response.ok) {
+                            if (result.status === 'completed') {
+                                updateStatus('数据验证', 80, '正在验证提取的数据...');
+                                updateStatus('飞书发送', 90, '正在发送到飞书多维表格...');
+
+                                const fileResult = result.results[0];
+                                extractedData.value = fileResult.extracted_data;
+
+                                if (fileResult.feishu_result) {
+                                    feishuRecordId.value = fileResult.feishu_result.record_id;
+                                }
+
+                                updateStatus('处理完成', 100, '所有步骤已完成！', 'success');
+                                ElMessage.success('征信数据提取完成！');
+                            } else if (result.status === 'partial') {
+                                // 部分成功的情况
+                                const fileResult = result.results[0];
+                                if (fileResult.extracted_data) {
+                                    extractedData.value = fileResult.extracted_data;
+                                    updateStatus('部分完成', 80, '数据提取完成，但可能存在部分问题', 'warning');
+                                    ElMessage.warning('数据提取部分完成，请检查结果');
+                                } else {
+                                    throw new Error(fileResult.message || '数据提取失败');
+                                }
+                            } else if (result.status === 'failed') {
+                                // 处理失败的情况
+                                const fileResult = result.results[0];
+                                throw new Error(fileResult.message || result.message || '处理失败');
+                            } else {
+                                throw new Error(result.message || '未知的处理状态');
+                            }
+                        } else {
+                            throw new Error(result.message || '服务器响应错误');
+                        }
+                    } catch (error) {
+                        hasError.value = true;
+                        updateStatus('处理失败', 0, `错误: ${error.message}`, 'exception');
+                        ElMessage.error('处理失败: ' + error.message);
+                    } finally {
+                        isProcessing.value = false;
+                    }
+                };
+
+                const retryProcess = () => {
+                    hasError.value = false;
+                    startProcess();
+                };
+
+                const copyJson = async () => {
+                    if (!extractedData.value) return;
+                    
+                    try {
+                        await navigator.clipboard.writeText(formattedJson.value);
+                        ElMessage.success('JSON已复制到剪贴板');
+                    } catch (error) {
+                        ElMessage.error('复制失败，请手动复制');
+                    }
+                };
+
+                const downloadJson = () => {
+                    if (!extractedData.value) return;
+                    
+                    const blob = new Blob([formattedJson.value], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `征信数据_${reportType.value}_${new Date().toISOString().slice(0, 10)}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    
+                    ElMessage.success('JSON文件已下载');
+                };
+
+                const openFeishu = () => {
+                    window.open('https://wosa79zedo.feishu.cn/base/OJHTbcz95ad2q3szuWJcCRJLnCb?table=tbliPO5u586c362N&view=vewEhIaAnC', '_blank');
+                };
+
+                const resetProcess = () => {
+                    isProcessing.value = false;
+                    showStatus.value = false;
+                    hasError.value = false;
+                    extractedData.value = null;
+                    feishuRecordId.value = '';
+                    selectedFile.value = null;
+                    progress.value = 0;
+                    currentStep.value = '';
+                    statusMessage.value = '';
+                    if (fileInput.value) {
+                        fileInput.value.value = '';
+                    }
+                    ElMessage.info('已重置，可以重新处理');
+                };
+
+                return {
+                    reportType, selectedFile, isDragOver, isProcessing, showStatus,
+                    currentStep, progress, progressStatus, statusMessage, hasError,
+                    extractedData, feishuRecordId, formattedJson, dataSummary, fileInput,
+                    updateStatus, triggerFileInput, handleFileSelect, handleDragOver,
+                    handleDragLeave, handleDrop, startProcess, retryProcess, copyJson,
+                    downloadJson, openFeishu, resetProcess
+                };
+            }
+        }).use(ElementPlus).mount('#app');
+    </script>
+</body>
+</html>

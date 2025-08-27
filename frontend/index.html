@@ -1,1 +1,456 @@
-# 主页面占位文件
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>征信报告处理工具 - 测试页面</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .upload-area {
+            border: 2px dashed #cbd5e0;
+            transition: all 0.3s ease;
+        }
+        .upload-area.dragover {
+            border-color: #4299e1;
+            background-color: #ebf8ff;
+        }
+        .file-item {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .status-processing { color: #3182ce; }
+        .status-success { color: #38a169; }
+        .status-error { color: #e53e3e; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- 页面标题 -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">征信报告处理工具</h1>
+            <p class="text-gray-600">上传PDF文件，自动提取征信信息并生成JSON数据</p>
+        </div>
+
+        <!-- 系统状态检查 -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">系统状态</h2>
+            <div id="systemStatus" class="space-y-2">
+                <div class="flex items-center">
+                    <div class="w-3 h-3 rounded-full bg-gray-400 mr-3"></div>
+                    <span>检查中...</span>
+                </div>
+            </div>
+            <button onclick="checkSystemStatus()" class="mt-4 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">
+                刷新状态
+            </button>
+        </div>
+
+        <!-- 报告类型选择 -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">选择报告类型</h2>
+            <div class="flex space-x-4">
+                <label class="flex items-center">
+                    <input type="radio" name="reportType" value="personal" checked class="mr-2">
+                    <span>个人征信报告</span>
+                </label>
+                <label class="flex items-center">
+                    <input type="radio" name="reportType" value="corporate" class="mr-2">
+                    <span>企业征信报告</span>
+                </label>
+            </div>
+            <div id="companyNameInput" class="mt-4 hidden">
+                <label class="block text-sm font-medium text-gray-700 mb-2">公司名称（可选）</label>
+                <input type="text" id="companyName" placeholder="请输入公司名称"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+        </div>
+
+        <!-- 文件上传区域 -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">上传PDF文件</h2>
+            <div id="uploadArea" class="upload-area rounded-lg p-8 text-center">
+                <div class="mb-4">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                        <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
+                <p class="text-lg text-gray-600 mb-2">拖拽PDF文件到此处，或点击选择文件</p>
+                <p class="text-sm text-gray-500 mb-4">支持PDF格式，单个文件最大10MB，最多10个文件</p>
+                <input type="file" id="fileInput" multiple accept=".pdf" class="hidden">
+                <button onclick="document.getElementById('fileInput').click()"
+                        class="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors">
+                    选择文件
+                </button>
+            </div>
+
+            <!-- 文件列表 -->
+            <div id="fileList" class="mt-6 space-y-3"></div>
+
+            <!-- 处理按钮 -->
+            <div class="mt-6 text-center">
+                <button id="processBtn" onclick="processFiles()" disabled
+                        class="px-8 py-3 bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors">
+                    开始处理
+                </button>
+            </div>
+        </div>
+
+        <!-- 处理结果 -->
+        <div id="resultsSection" class="bg-white rounded-lg shadow-md p-6 hidden">
+            <h2 class="text-xl font-semibold mb-4">处理结果</h2>
+            <div id="processingResults" class="space-y-4"></div>
+        </div>
+
+        <!-- 测试区域 -->
+        <div class="bg-white rounded-lg shadow-md p-6">
+            <h2 class="text-xl font-semibold mb-4">快速测试</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <button onclick="testPDFExtraction()" class="px-4 py-2 bg-purple-500 text-white rounded hover:bg-purple-600">
+                    测试PDF文本提取
+                </button>
+                <button onclick="testAIService()" class="px-4 py-2 bg-orange-500 text-white rounded hover:bg-orange-600">
+                    测试AI服务
+                </button>
+                <button onclick="testFullProcess()" class="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600">
+                    测试完整流程
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFiles = [];
+        const API_BASE = 'http://localhost:8000/api';
+
+        // 页面加载时检查系统状态
+        document.addEventListener('DOMContentLoaded', function() {
+            checkSystemStatus();
+            setupEventListeners();
+        });
+
+        function setupEventListeners() {
+            // 文件输入监听
+            document.getElementById('fileInput').addEventListener('change', handleFileSelect);
+
+            // 拖拽监听
+            const uploadArea = document.getElementById('uploadArea');
+            uploadArea.addEventListener('dragover', handleDragOver);
+            uploadArea.addEventListener('dragleave', handleDragLeave);
+            uploadArea.addEventListener('drop', handleDrop);
+
+            // 报告类型切换
+            document.querySelectorAll('input[name="reportType"]').forEach(radio => {
+                radio.addEventListener('change', handleReportTypeChange);
+            });
+        }
+
+        function handleReportTypeChange(e) {
+            const companyInput = document.getElementById('companyNameInput');
+            if (e.target.value === 'corporate') {
+                companyInput.classList.remove('hidden');
+            } else {
+                companyInput.classList.add('hidden');
+            }
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.currentTarget.classList.add('dragover');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('dragover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('dragover');
+            const files = Array.from(e.dataTransfer.files).filter(file => file.type === 'application/pdf');
+            addFiles(files);
+        }
+
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files);
+            addFiles(files);
+        }
+
+        function addFiles(files) {
+            files.forEach(file => {
+                if (file.type === 'application/pdf' && file.size <= 10 * 1024 * 1024) {
+                    if (!selectedFiles.find(f => f.name === file.name)) {
+                        selectedFiles.push(file);
+                    }
+                }
+            });
+            updateFileList();
+            updateProcessButton();
+        }
+
+        function removeFile(index) {
+            selectedFiles.splice(index, 1);
+            updateFileList();
+            updateProcessButton();
+        }
+
+        function updateFileList() {
+            const fileList = document.getElementById('fileList');
+            fileList.innerHTML = '';
+
+            selectedFiles.forEach((file, index) => {
+                const fileItem = document.createElement('div');
+                fileItem.className = 'file-item flex items-center justify-between p-3 bg-gray-50 rounded-lg';
+                fileItem.innerHTML = `
+                    <div class="flex items-center">
+                        <svg class="w-6 h-6 text-red-500 mr-3" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clip-rule="evenodd" />
+                        </svg>
+                        <div>
+                            <p class="font-medium">${file.name}</p>
+                            <p class="text-sm text-gray-500">${(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                        </div>
+                    </div>
+                    <button onclick="removeFile(${index})" class="text-red-500 hover:text-red-700">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                `;
+                fileList.appendChild(fileItem);
+            });
+        }
+
+        function updateProcessButton() {
+            const processBtn = document.getElementById('processBtn');
+            processBtn.disabled = selectedFiles.length === 0;
+        }
+
+        async function checkSystemStatus() {
+            const statusDiv = document.getElementById('systemStatus');
+            statusDiv.innerHTML = '<div class="flex items-center"><div class="w-3 h-3 rounded-full bg-yellow-400 mr-3"></div><span>检查中...</span></div>';
+
+            try {
+                const response = await fetch(`${API_BASE}/info`);
+                const data = await response.json();
+
+                let statusHTML = '';
+                statusHTML += `<div class="flex items-center"><div class="w-3 h-3 rounded-full bg-green-400 mr-3"></div><span>API服务: 正常</span></div>`;
+                statusHTML += `<div class="flex items-center"><div class="w-3 h-3 rounded-full ${data.ai_providers.length > 0 ? 'bg-green-400' : 'bg-red-400'} mr-3"></div><span>AI服务: ${data.ai_providers.length > 0 ? '可用' : '不可用'}</span></div>`;
+                statusHTML += `<div class="text-sm text-gray-600 mt-2">支持的文件格式: ${data.upload_limits.supported_formats.join(', ')}</div>`;
+                statusHTML += `<div class="text-sm text-gray-600">文件大小限制: ${data.upload_limits.max_file_size_mb}MB</div>`;
+
+                statusDiv.innerHTML = statusHTML;
+            } catch (error) {
+                statusDiv.innerHTML = '<div class="flex items-center"><div class="w-3 h-3 rounded-full bg-red-400 mr-3"></div><span>API服务: 连接失败</span></div>';
+            }
+        }
+
+        async function processFiles() {
+            if (selectedFiles.length === 0) return;
+
+            const reportType = document.querySelector('input[name="reportType"]:checked').value;
+            const companyName = document.getElementById('companyName').value;
+
+            const formData = new FormData();
+            selectedFiles.forEach(file => {
+                formData.append('files', file);
+            });
+            formData.append('report_type', reportType);
+            if (companyName) {
+                formData.append('company_name', companyName);
+            }
+
+            // 显示结果区域
+            const resultsSection = document.getElementById('resultsSection');
+            resultsSection.classList.remove('hidden');
+
+            const resultsDiv = document.getElementById('processingResults');
+            resultsDiv.innerHTML = '<div class="text-center"><div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div><p class="mt-2">处理中...</p></div>';
+
+            try {
+                const response = await fetch(`${API_BASE}/process-reports`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    displayResults(result);
+                } else {
+                    displayError(result.detail || '处理失败');
+                }
+            } catch (error) {
+                displayError('网络错误: ' + error.message);
+            }
+        }
+
+        function displayResults(result) {
+            const resultsDiv = document.getElementById('processingResults');
+
+            // 确定状态颜色
+            const statusColors = {
+                'completed': 'green',
+                'partial': 'yellow',
+                'failed': 'red',
+                'accepted': 'blue'
+            };
+            const statusColor = statusColors[result.status] || 'gray';
+
+            let html = `
+                <div class="bg-${statusColor}-50 border border-${statusColor}-200 rounded-lg p-4 mb-4">
+                    <h3 class="font-semibold text-${statusColor}-800">处理状态: ${result.status}</h3>
+                    <p class="text-${statusColor}-700">${result.message}</p>
+                    <p class="text-sm text-${statusColor}-600 mt-1">批次ID: ${result.batch_id}</p>
+                    ${result.completed_count !== undefined ?
+                        `<p class="text-sm text-${statusColor}-600">成功: ${result.completed_count}, 部分成功: ${result.partial_count}, 失败: ${result.error_count}</p>` :
+                        ''}
+                    ${result.estimated_completion ?
+                        `<p class="text-sm text-${statusColor}-600">预计完成时间: ${result.estimated_completion}</p>` :
+                        ''}
+                </div>
+            `;
+
+            if (result.results && result.results.length > 0) {
+                html += '<div class="space-y-3">';
+                result.results.forEach(fileResult => {
+                    const statusClass = fileResult.status === 'completed' ? 'status-success' :
+                                       fileResult.status === 'partial' ? 'status-processing' :
+                                       fileResult.status === 'error' ? 'status-error' : 'status-processing';
+
+                    html += `
+                        <div class="border rounded-lg p-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="font-medium">${fileResult.filename}</span>
+                                <span class="${statusClass}">${fileResult.message}</span>
+                            </div>
+                            <div class="mb-2 bg-gray-200 rounded-full h-2">
+                                <div class="bg-blue-500 h-2 rounded-full transition-all duration-300" style="width: ${fileResult.progress}%"></div>
+                            </div>
+
+                            ${fileResult.pdf_info ? `
+                                <div class="text-sm text-gray-600 mb-2">
+                                    <span>页数: ${fileResult.pdf_info.page_count}</span> |
+                                    <span>文本长度: ${fileResult.pdf_info.text_length}</span> |
+                                    <span>质量评分: ${fileResult.pdf_info.quality_score}</span>
+                                </div>
+                            ` : ''}
+
+                            ${fileResult.extracted_data ? `
+                                <div class="mt-3">
+                                    <button onclick="showExtractedData('${fileResult.filename}', ${JSON.stringify(fileResult.extracted_data).replace(/"/g, '&quot;')})"
+                                            class="px-3 py-1 bg-blue-500 text-white text-sm rounded hover:bg-blue-600">
+                                        查看提取数据
+                                    </button>
+                                </div>
+                            ` : ''}
+
+                            ${fileResult.pdf_text ? `
+                                <div class="mt-3">
+                                    <button onclick="showPDFText('${fileResult.filename}', '${fileResult.pdf_text.replace(/'/g, '\\\'')}')"
+                                            class="px-3 py-1 bg-purple-500 text-white text-sm rounded hover:bg-purple-600">
+                                        查看PDF文本
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+                html += '</div>';
+            }
+
+            resultsDiv.innerHTML = html;
+        }
+
+        function showExtractedData(filename, data) {
+            const jsonStr = JSON.stringify(data, null, 2);
+            const newWindow = window.open('', '_blank');
+            newWindow.document.write(`
+                <html>
+                <head><title>${filename} - 提取数据</title></head>
+                <body style="font-family: monospace; padding: 20px;">
+                    <h2>${filename} - 提取的征信数据</h2>
+                    <pre style="background: #f5f5f5; padding: 15px; border-radius: 5px; overflow: auto;">${jsonStr}</pre>
+                </body>
+                </html>
+            `);
+        }
+
+        function showPDFText(filename, text) {
+            const newWindow = window.open('', '_blank');
+            newWindow.document.write(`
+                <html>
+                <head><title>${filename} - PDF文本</title></head>
+                <body style="font-family: Arial, sans-serif; padding: 20px;">
+                    <h2>${filename} - PDF提取文本</h2>
+                    <div style="background: #f5f5f5; padding: 15px; border-radius: 5px; white-space: pre-wrap;">${text}</div>
+                </body>
+                </html>
+            `);
+        }
+
+        function displayError(message) {
+            const resultsDiv = document.getElementById('processingResults');
+            resultsDiv.innerHTML = `
+                <div class="bg-red-50 border border-red-200 rounded-lg p-4">
+                    <h3 class="font-semibold text-red-800">处理失败</h3>
+                    <p class="text-red-700">${message}</p>
+                </div>
+            `;
+        }
+
+        // 测试功能
+        async function testPDFExtraction() {
+            try {
+                const response = await fetch(`${API_BASE}/test-pdf`);
+                const result = await response.json();
+
+                let message = `PDF提取测试: ${result.status === 'success' ? '成功' : '失败'}\n`;
+                message += `消息: ${result.message}\n`;
+                if (result.service_info) {
+                    message += `支持格式: ${result.service_info.supported_formats.join(', ')}\n`;
+                    if (result.service_info.engines) {
+                        message += `处理引擎: ${result.service_info.engines.join(', ')}`;
+                    }
+                }
+
+                alert(message);
+            } catch (error) {
+                alert('PDF提取测试失败: ' + error.message);
+            }
+        }
+
+        async function testAIService() {
+            try {
+                const response = await fetch(`${API_BASE}/test-ai`);
+                const result = await response.json();
+
+                let message = `AI服务测试: ${result.status === 'success' ? '成功' : '失败'}\n`;
+                message += `消息: ${result.message}`;
+                if (result.model) {
+                    message += `\n模型: ${result.model}`;
+                }
+
+                alert(message);
+            } catch (error) {
+                alert('AI服务测试失败: ' + error.message);
+            }
+        }
+
+        async function testFullProcess() {
+            if (selectedFiles.length === 0) {
+                alert('请先上传PDF文件再进行完整流程测试');
+                return;
+            }
+
+            const confirmed = confirm(`将使用已上传的 ${selectedFiles.length} 个文件进行完整流程测试，是否继续？`);
+            if (confirmed) {
+                processFiles();
+            }
+        }
+    </script>
+</body>
+</html>

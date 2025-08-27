@@ -10,7 +10,7 @@ import google.generativeai as genai
 from google.generativeai.types import HarmCategory, HarmBlockThreshold
 
 from app.config.settings import get_settings
-from app.config.prompts import prompt_templates
+from app.services.prompt_service import prompt_service
 from app.models.schemas import ReportType
 
 logger = logging.getLogger(__name__)
@@ -142,17 +142,11 @@ class AIService:
             解析后的数据
         """
         try:
-            # 尝试提取JSON部分
-            json_start = response.find('{')
-            json_end = response.rfind('}') + 1
-
-            if json_start == -1 or json_end == 0:
-                raise ValueError("响应中未找到有效的JSON格式")
-
-            json_text = response[json_start:json_end]
+            # 清理响应文本
+            cleaned_response = self._clean_json_response(response)
 
             # 解析JSON
-            data = json.loads(json_text)
+            data = json.loads(cleaned_response)
 
             # 验证数据结构
             self._validate_extracted_data(data, report_type)
@@ -169,11 +163,148 @@ class AIService:
 
         except json.JSONDecodeError as e:
             logger.error(f"JSON解析失败: {e}")
+            logger.error(f"清理后的响应: {cleaned_response if 'cleaned_response' in locals() else '未清理'}")
             logger.error(f"原始响应: {response}")
             raise AIServiceError(f"AI返回的数据格式无效: {e}")
         except Exception as e:
             logger.error(f"响应解析失败: {e}")
             raise AIServiceError(f"响应解析失败: {e}")
+
+    def _clean_json_response(self, response: str) -> str:
+        """
+        清理AI响应中的JSON内容
+
+        Args:
+            response: 原始响应文本
+
+        Returns:
+            清理后的JSON字符串
+        """
+        import re
+
+        # 移除markdown代码块标记
+        response = re.sub(r'```json\s*', '', response)
+        response = re.sub(r'```\s*$', '', response)
+
+        # 提取JSON部分
+        json_start = response.find('{')
+        json_end = response.rfind('}') + 1
+
+        if json_start == -1 or json_end == 0:
+            raise ValueError("响应中未找到有效的JSON格式")
+
+        json_text = response[json_start:json_end]
+
+        # 移除注释，但保留JSON结构
+        # 使用正则表达式移除 // 注释
+        json_text = re.sub(r'//.*$', '', json_text, flags=re.MULTILINE)
+
+        # 尝试修复常见的JSON格式问题
+        json_text = self._fix_json_format(json_text)
+
+        return json_text
+
+    def _fix_json_format(self, json_text: str) -> str:
+        """
+        修复常见的JSON格式问题，包括处理截断的JSON
+
+        Args:
+            json_text: JSON文本
+
+        Returns:
+            修复后的JSON文本
+        """
+        import re
+        import json
+
+        # 首先尝试直接解析，如果成功就直接返回
+        try:
+            json.loads(json_text)
+            return json_text
+        except json.JSONDecodeError:
+            pass
+
+        # 移除多余的逗号（在 } 或 ] 前的逗号）
+        json_text = re.sub(r',\s*([}\]])', r'\1', json_text)
+
+        # 再次尝试解析
+        try:
+            json.loads(json_text)
+            return json_text
+        except json.JSONDecodeError as e:
+            # 如果是截断问题，尝试智能修复
+            return self._fix_truncated_json(json_text, e)
+
+    def _fix_truncated_json(self, json_text: str, error: Exception) -> str:
+        """
+        修复被截断的JSON
+
+        Args:
+            json_text: 被截断的JSON文本
+            error: JSON解析错误
+
+        Returns:
+            修复后的JSON文本
+        """
+        import re
+        import json
+
+        # 尝试找到最后一个完整的结构
+        lines = json_text.split('\n')
+
+        # 从后往前查找，移除不完整的行
+        for i in range(len(lines) - 1, -1, -1):
+            # 尝试构建到当前行的JSON
+            partial_json = '\n'.join(lines[:i+1])
+
+            # 检查是否在数组或对象中
+            open_braces = partial_json.count('{')
+            close_braces = partial_json.count('}')
+            open_brackets = partial_json.count('[')
+            close_brackets = partial_json.count(']')
+
+            # 如果当前行看起来是不完整的（比如只有部分字符串），跳过
+            current_line = lines[i].strip()
+            if current_line and not current_line.endswith((',', '}', ']', '"')):
+                continue
+
+            # 尝试闭合JSON结构
+            test_json = partial_json
+
+            # 添加缺少的闭合括号
+            if open_brackets > close_brackets:
+                test_json += ']' * (open_brackets - close_brackets)
+
+            if open_braces > close_braces:
+                test_json += '}' * (open_braces - close_braces)
+
+            # 测试是否能解析
+            try:
+                json.loads(test_json)
+                return test_json
+            except json.JSONDecodeError:
+                continue
+
+        # 如果上述方法都失败，尝试简单的括号平衡
+        open_braces = json_text.count('{')
+        close_braces = json_text.count('}')
+        open_brackets = json_text.count('[')
+        close_brackets = json_text.count(']')
+
+        # 添加缺少的闭合括号
+        if open_braces > close_braces:
+            json_text += '}' * (open_braces - close_braces)
+
+        if open_brackets > close_brackets:
+            json_text += ']' * (open_brackets - close_brackets)
+
+        # 最后一次尝试解析
+        try:
+            json.loads(json_text)
+            return json_text
+        except json.JSONDecodeError:
+            # 如果仍然失败，返回原始文本，让上层处理错误
+            return json_text
 
     def _validate_extracted_data(self, data: Dict[str, Any], report_type: ReportType):
         """
@@ -188,13 +319,29 @@ class AIService:
 
         # 根据报告类型验证必需字段
         if report_type == ReportType.PERSONAL:
-            required_fields = ["basic_info", "credit_summary", "account_info"]
+            required_fields = ["report_number", "report_time", "name", "unsettled_credit_info"]
         else:  # 企业征信
-            required_fields = ["company_info", "credit_summary", "business_info"]
+            required_fields = ["company_name", "report_time", "unsettled_loans", "discounting", "bank_guarantees_and_other"]
 
         missing_fields = [field for field in required_fields if field not in data]
         if missing_fields:
             raise ValueError(f"缺少必需字段: {missing_fields}")
+
+        # 对个人征信进行更详细的验证
+        if report_type == ReportType.PERSONAL:
+            unsettled_info = data.get("unsettled_credit_info", {})
+            required_sections = ["unsettled_loans", "unsettled_credit_lines", "other_unsettled_business", "guarantee_responsibilities"]
+            missing_sections = [section for section in required_sections if section not in unsettled_info]
+            if missing_sections:
+                raise ValueError(f"unsettled_credit_info缺少必需部分: {missing_sections}")
+
+        # 对企业征信进行更详细的验证
+        elif report_type == ReportType.CORPORATE:
+            unsettled_loans = data.get("unsettled_loans", {})
+            required_loan_sections = ["short_term_loans", "long_term_loans", "credit_lines"]
+            missing_loan_sections = [section for section in required_loan_sections if section not in unsettled_loans]
+            if missing_loan_sections:
+                raise ValueError(f"unsettled_loans缺少必需部分: {missing_loan_sections}")
 
         logger.info(f"数据验证通过，包含字段: {list(data.keys())}")
 
@@ -209,10 +356,14 @@ class AIService:
         Returns:
             提示词文本
         """
-        if report_type == ReportType.PERSONAL:
-            return prompt_templates.get_personal_credit_prompt()
-        else:
-            return prompt_templates.get_corporate_credit_prompt(company_name)
+        try:
+            if report_type == ReportType.PERSONAL:
+                return prompt_service.get_prompt("personal")
+            else:
+                return prompt_service.get_prompt("enterprise")
+        except Exception as e:
+            logger.error(f"获取提示词失败: {e}")
+            raise AIServiceError(f"获取提示词失败: {e}")
 
 
     async def test_connection(self) -> Dict[str, Any]:

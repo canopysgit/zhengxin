@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>征信报告处理工具</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus/dist/index.full.js"></script>
+    <script src="https://unpkg.com/@element-plus/icons-vue/dist/index.iife.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f7fa;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .header h1 {
+            color: #303133;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #909399;
+            font-size: 16px;
+        }
+        .main-tabs {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+        }
+        .section-card {
+            margin-bottom: 20px;
+        }
+        .card-header {
+            display: flex;
+            align-items: center;
+            font-weight: 600;
+        }
+        .company-input {
+            margin-top: 15px;
+        }
+        .status-content {
+            padding: 10px 0;
+        }
+        .current-step {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #409eff;
+        }
+        .status-message {
+            margin-top: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #606266;
+        }
+        .error-actions {
+            margin-top: 15px;
+        }
+        .json-summary {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .summary-item {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #409eff;
+        }
+        .summary-label {
+            font-size: 12px;
+            color: #909399;
+            margin-bottom: 5px;
+        }
+        .summary-value {
+            font-size: 18px;
+            font-weight: 600;
+            color: #303133;
+        }
+        .json-display {
+            background: #fafafa;
+            border: 1px solid #dcdfe6;
+            border-radius: 4px;
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .action-buttons {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .prompt-content {
+            background: #fafafa;
+            border: 1px solid #dcdfe6;
+            border-radius: 4px;
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+        .version-info {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f0f9ff;
+            border-radius: 6px;
+            border-left: 4px solid #409eff;
+        }
+        .version-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .version-label {
+            font-size: 12px;
+            color: #909399;
+        }
+        .version-value {
+            font-weight: 600;
+            color: #303133;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <!-- 页面标题 -->
+            <div class="header">
+                <h1>征信报告处理工具</h1>
+                <p class="subtitle">智能提取征信数据，自动同步到飞书多维表格</p>
+            </div>
+
+            <!-- Tab 切换 -->
+            <el-tabs v-model="activeTab" class="main-tabs">
+                <!-- Tab 1: 主业务流程 -->
+                <el-tab-pane label="数据处理" name="process">
+                    <div style="padding: 20px;">
+                        <!-- 报告类型选择 -->
+                        <el-card class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>📋 报告类型选择</span>
+                                </div>
+                            </template>
+                            <el-radio-group v-model="reportType" @change="onReportTypeChange">
+                                <el-radio value="personal">个人征信报告</el-radio>
+                                <el-radio value="corporate">企业征信报告</el-radio>
+                            </el-radio-group>
+                            
+                            <!-- 企业名称输入 -->
+                            <div v-if="reportType === 'corporate'" class="company-input">
+                                <el-input 
+                                    v-model="companyName" 
+                                    placeholder="请输入公司名称"
+                                    prefix-icon="Building">
+                                </el-input>
+                            </div>
+                        </el-card>
+
+                        <!-- 文件上传区域 -->
+                        <el-card class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>📁 文件上传</span>
+                                </div>
+                            </template>
+                            <el-upload
+                                ref="uploadRef"
+                                class="upload-demo"
+                                drag
+                                :auto-upload="false"
+                                :limit="1"
+                                accept=".pdf"
+                                :on-change="handleFileChange"
+                                :file-list="fileList">
+                                <el-icon class="el-icon--upload" style="font-size: 48px; color: #c0c4cc;"><upload-filled /></el-icon>
+                                <div class="el-upload__text" style="margin-top: 15px;">
+                                    拖拽PDF文件到此处或<em>点击选择文件</em>
+                                </div>
+                                <template #tip>
+                                    <div class="el-upload__tip">
+                                        仅支持PDF格式，文件大小不超过10MB
+                                    </div>
+                                </template>
+                            </el-upload>
+                            
+                            <!-- 开始处理按钮 -->
+                            <div style="text-align: center; margin-top: 20px;">
+                                <el-button 
+                                    type="primary" 
+                                    size="large"
+                                    :disabled="!canProcess"
+                                    :loading="isProcessing"
+                                    @click="startProcess">
+                                    <el-icon v-if="!isProcessing"><play /></el-icon>
+                                    {{ isProcessing ? '处理中...' : '开始处理' }}
+                                </el-button>
+                            </div>
+                        </el-card>
+
+                        <!-- 处理状态 -->
+                        <el-card v-if="showStatus" class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>📊 处理状态</span>
+                                </div>
+                            </template>
+                            <div class="status-content">
+                                <div class="current-step">
+                                    当前步骤: {{ currentStep }}
+                                </div>
+                                <el-progress 
+                                    :percentage="progress" 
+                                    :status="progressStatus"
+                                    :stroke-width="8">
+                                </el-progress>
+                                <div class="status-message">
+                                    <el-icon v-if="isProcessing" class="is-loading"><loading /></el-icon>
+                                    {{ statusMessage }}
+                                </div>
+                                <div v-if="hasError" class="error-actions">
+                                    <el-button type="danger" @click="retryProcess">
+                                        <el-icon><refresh /></el-icon>
+                                        重试
+                                    </el-button>
+                                </div>
+                            </div>
+                        </el-card>
+
+                        <!-- JSON展示区域 -->
+                        <el-card v-if="extractedData" class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>📋 提取结果</span>
+                                </div>
+                            </template>
+                            
+                            <!-- 数据汇总 -->
+                            <div class="json-summary">
+                                <div v-for="item in dataSummary" :key="item.label" class="summary-item">
+                                    <div class="summary-label">{{ item.label }}</div>
+                                    <div class="summary-value">{{ item.value }}</div>
+                                </div>
+                            </div>
+                            
+                            <!-- JSON内容 -->
+                            <div class="json-display">{{ formattedJson }}</div>
+                            
+                            <!-- 操作按钮 -->
+                            <div class="action-buttons">
+                                <el-button type="primary" @click="copyJson">
+                                    <el-icon><copy-document /></el-icon>
+                                    一键复制
+                                </el-button>
+                                <el-button type="success" @click="downloadJson">
+                                    <el-icon><download /></el-icon>
+                                    下载JSON
+                                </el-button>
+                                <el-button v-if="feishuRecordId" type="info" @click="openFeishu">
+                                    <el-icon><link /></el-icon>
+                                    查看飞书表格
+                                </el-button>
+                                <el-button @click="resetProcess">
+                                    <el-icon><refresh-left /></el-icon>
+                                    重新处理
+                                </el-button>
+                            </div>
+                        </el-card>
+                    </div>
+                </el-tab-pane>
+
+                <!-- Tab 2: 提示词管理 -->
+                <el-tab-pane label="提示词管理" name="prompts">
+                    <div style="padding: 20px;">
+                        <!-- 版本信息 -->
+                        <div class="version-info">
+                            <div class="version-item">
+                                <div class="version-label">个人征信提示词</div>
+                                <div class="version-value">{{ promptVersions.personal }}</div>
+                            </div>
+                            <div class="version-item">
+                                <div class="version-label">企业征信提示词</div>
+                                <div class="version-value">{{ promptVersions.enterprise }}</div>
+                            </div>
+                            <div class="version-item">
+                                <div class="version-label">最后更新</div>
+                                <div class="version-value">{{ lastUpdated }}</div>
+                            </div>
+                        </div>
+
+                        <!-- 提示词类型选择 -->
+                        <el-card class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>⚙️ 提示词类型</span>
+                                </div>
+                            </template>
+                            <el-radio-group v-model="selectedPromptType" @change="loadPromptContent">
+                                <el-radio value="personal">个人征信提示词</el-radio>
+                                <el-radio value="enterprise">企业征信提示词</el-radio>
+                            </el-radio-group>
+                        </el-card>
+
+                        <!-- 提示词内容 -->
+                        <el-card class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>📝 提示词内容</span>
+                                    <div style="margin-left: auto;">
+                                        <el-button size="small" @click="toggleEdit">
+                                            <el-icon><edit /></el-icon>
+                                            {{ isEditing ? '取消编辑' : '编辑' }}
+                                        </el-button>
+                                    </div>
+                                </div>
+                            </template>
+                            
+                            <div v-if="!isEditing" class="prompt-content">{{ currentPromptContent }}</div>
+                            <el-input 
+                                v-else
+                                v-model="editingPromptContent"
+                                type="textarea"
+                                :rows="15"
+                                placeholder="请输入提示词内容">
+                            </el-input>
+                            
+                            <div v-if="isEditing" style="margin-top: 15px; text-align: right;">
+                                <el-button @click="cancelEdit">取消</el-button>
+                                <el-button type="primary" @click="savePrompt">保存</el-button>
+                            </div>
+                        </el-card>
+
+                        <!-- 操作按钮 -->
+                        <el-card class="section-card">
+                            <template #header>
+                                <div class="card-header">
+                                    <span>🔧 操作</span>
+                                </div>
+                            </template>
+                            <div style="display: flex; gap: 10px;">
+                                <el-button @click="reloadPrompts">
+                                    <el-icon><refresh /></el-icon>
+                                    重载提示词
+                                </el-button>
+                                <el-button type="info" @click="testPrompt">
+                                    <el-icon><cpu /></el-icon>
+                                    测试提示词
+                                </el-button>
+                            </div>
+                        </el-card>
+                    </div>
+                </el-tab-pane>
+            </el-tabs>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+        const { ElMessage, ElMessageBox } = ElementPlus;
+
+        createApp({
+            setup() {
+                // API基础URL
+                const API_BASE = 'http://localhost:8000/api';
+
+                // 响应式数据
+                const activeTab = ref('process');
+                const reportType = ref('personal');
+                const companyName = ref('');
+                const fileList = ref([]);
+                const isProcessing = ref(false);
+                const showStatus = ref(false);
+                const currentStep = ref('');
+                const progress = ref(0);
+                const progressStatus = ref('');
+                const statusMessage = ref('');
+                const hasError = ref(false);
+                const extractedData = ref(null);
+                const feishuRecordId = ref('');
+                
+                // 提示词管理
+                const selectedPromptType = ref('personal');
+                const currentPromptContent = ref('');
+                const editingPromptContent = ref('');
+                const isEditing = ref(false);
+                const promptVersions = ref({
+                    personal: 'v1.0',
+                    enterprise: 'v1.0'
+                });
+                const lastUpdated = ref('');
+
+                // 计算属性
+                const canProcess = computed(() => {
+                    return fileList.value.length > 0 && !isProcessing.value;
+                });
+
+                const formattedJson = computed(() => {
+                    return extractedData.value ? JSON.stringify(extractedData.value, null, 2) : '';
+                });
+
+                const dataSummary = computed(() => {
+                    if (!extractedData.value) return [];
+                    
+                    const summary = [];
+                    
+                    if (extractedData.value.company_name) {
+                        summary.push({ label: '公司名称', value: extractedData.value.company_name });
+                    }
+                    if (extractedData.value.name) {
+                        summary.push({ label: '姓名', value: extractedData.value.name });
+                    }
+                    if (extractedData.value.report_time) {
+                        summary.push({ label: '报告时间', value: extractedData.value.report_time });
+                    }
+                    
+                    // 统计未结清记录
+                    if (extractedData.value.unsettled_loans) {
+                        const loans = extractedData.value.unsettled_loans;
+                        if (loans.short_term_loans) {
+                            summary.push({ label: '短期借款', value: `${loans.short_term_loans.count}条` });
+                        }
+                        if (loans.long_term_loans) {
+                            summary.push({ label: '中长期借款', value: `${loans.long_term_loans.count}条` });
+                        }
+                        if (loans.credit_lines) {
+                            summary.push({ label: '授信信息', value: `${loans.credit_lines.count}条` });
+                        }
+                    }
+                    
+                    return summary;
+                });
+
+                // 方法定义
+                const updateStatus = (step, progressValue, message, status = '') => {
+                    currentStep.value = step;
+                    progress.value = progressValue;
+                    statusMessage.value = message;
+                    progressStatus.value = status;
+                };
+
+                const onReportTypeChange = () => {
+                    if (reportType.value === 'personal') {
+                        companyName.value = '';
+                    }
+                };
+
+                const handleFileChange = (file, fileList) => {
+                    // 限制只能上传一个文件
+                    if (fileList.length > 1) {
+                        fileList.splice(0, 1);
+                    }
+                };
+
+                return {
+                    // 响应式数据
+                    activeTab,
+                    reportType,
+                    companyName,
+                    fileList,
+                    isProcessing,
+                    showStatus,
+                    currentStep,
+                    progress,
+                    progressStatus,
+                    statusMessage,
+                    hasError,
+                    extractedData,
+                    feishuRecordId,
+                    selectedPromptType,
+                    currentPromptContent,
+                    editingPromptContent,
+                    isEditing,
+                    promptVersions,
+                    lastUpdated,
+                    
+                    // 计算属性
+                    canProcess,
+                    formattedJson,
+                    dataSummary,
+                    
+                    // 方法
+                    updateStatus,
+                    onReportTypeChange,
+                    handleFileChange,
+                    
+                // 主业务流程方法
+                const startProcess = async () => {
+                        if (!canProcess.value) return;
+
+                        isProcessing.value = true;
+                        showStatus.value = true;
+                        hasError.value = false;
+                        extractedData.value = null;
+                        feishuRecordId.value = '';
+
+                        try {
+                            // 步骤1: PDF上传
+                            updateStatus('PDF上传', 10, '正在上传文件...');
+
+                            const formData = new FormData();
+                            formData.append('files', fileList.value[0].raw);
+                            formData.append('report_type', reportType.value);
+                            if (companyName.value) {
+                                formData.append('company_name', companyName.value);
+                            }
+
+                            // 步骤2: PDF解析
+                            updateStatus('PDF解析', 30, '正在解析PDF文件...');
+
+                            // 步骤3: AI提取
+                            updateStatus('AI提取', 50, '正在调用AI服务提取数据...');
+
+                            const response = await fetch(`${API_BASE}/process-reports`, {
+                                method: 'POST',
+                                body: formData
+                            });
+
+                            const result = await response.json();
+
+                            if (response.ok && result.status === 'completed') {
+                                // 步骤4: 数据验证
+                                updateStatus('数据验证', 80, '正在验证提取的数据...');
+
+                                // 步骤5: 飞书发送
+                                updateStatus('飞书发送', 90, '正在发送到飞书多维表格...');
+
+                                // 处理成功
+                                const fileResult = result.results[0];
+                                extractedData.value = fileResult.extracted_data;
+
+                                if (fileResult.feishu_result) {
+                                    feishuRecordId.value = fileResult.feishu_result.record_id;
+                                }
+
+                                updateStatus('处理完成', 100, '所有步骤已完成！', 'success');
+                                ElMessage.success('征信数据提取完成！');
+                            } else {
+                                throw new Error(result.message || '处理失败');
+                            }
+                        } catch (error) {
+                            hasError.value = true;
+                            updateStatus('处理失败', 0, `错误: ${error.message}`, 'exception');
+                            ElMessage.error('处理失败: ' + error.message);
+                        } finally {
+                            isProcessing.value = false;
+                        }
+                    };
+
+                const retryProcess = async () => {
+                        hasError.value = false;
+                        await startProcess();
+                    };
+
+                const copyJson = async () => {
+                        if (!extractedData.value) return;
+
+                        try {
+                            await navigator.clipboard.writeText(formattedJson.value);
+                            ElMessage.success('JSON已复制到剪贴板');
+                        } catch (error) {
+                            ElMessage.error('复制失败，请手动复制');
+                        }
+                    },
+
+                    downloadJson: () => {
+                        if (!extractedData.value) return;
+
+                        const blob = new Blob([formattedJson.value], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `征信数据_${reportType.value}_${new Date().toISOString().slice(0, 10)}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+
+                        ElMessage.success('JSON文件已下载');
+                    },
+
+                    openFeishu: () => {
+                        window.open('https://wosa79zedo.feishu.cn/base/OJHTbcz95ad2q3szuWJcCRJLnCb?table=tbliPO5u586c362N&view=vewEhIaAnC', '_blank');
+                    },
+
+                    resetProcess: () => {
+                        isProcessing.value = false;
+                        showStatus.value = false;
+                        hasError.value = false;
+                        extractedData.value = null;
+                        feishuRecordId.value = '';
+                        fileList.value = [];
+                        progress.value = 0;
+                        currentStep.value = '';
+                        statusMessage.value = '';
+                        ElMessage.info('已重置，可以重新处理');
+                    },
+
+                    // 提示词管理方法
+                    loadPromptContent: async () => {
+                        try {
+                            const response = await fetch(`${API_BASE}/prompts/${selectedPromptType.value}`);
+                            const result = await response.json();
+
+                            if (response.ok) {
+                                currentPromptContent.value = result.content;
+                                promptVersions.value[selectedPromptType.value] = result.version || 'v1.0';
+                                lastUpdated.value = result.last_updated || new Date().toLocaleString();
+                            } else {
+                                ElMessage.error('加载提示词失败');
+                            }
+                        } catch (error) {
+                            ElMessage.error('加载提示词失败: ' + error.message);
+                        }
+                    },
+
+                    toggleEdit: () => {
+                        if (!isEditing.value) {
+                            editingPromptContent.value = currentPromptContent.value;
+                        }
+                        isEditing.value = !isEditing.value;
+                    },
+
+                    cancelEdit: () => {
+                        isEditing.value = false;
+                        editingPromptContent.value = '';
+                    },
+
+                    savePrompt: async () => {
+                        if (!editingPromptContent.value.trim()) {
+                            ElMessage.warning('提示词内容不能为空');
+                            return;
+                        }
+
+                        try {
+                            const response = await fetch(`${API_BASE}/prompts/${selectedPromptType.value}`, {
+                                method: 'PUT',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    content: editingPromptContent.value
+                                })
+                            });
+
+                            const result = await response.json();
+
+                            if (response.ok) {
+                                currentPromptContent.value = editingPromptContent.value;
+                                isEditing.value = false;
+                                promptVersions.value[selectedPromptType.value] = result.version || 'v1.0';
+                                lastUpdated.value = new Date().toLocaleString();
+                                ElMessage.success('提示词保存成功');
+                            } else {
+                                ElMessage.error('保存失败: ' + result.message);
+                            }
+                        } catch (error) {
+                            ElMessage.error('保存失败: ' + error.message);
+                        }
+                    },
+
+                    reloadPrompts: async () => {
+                        try {
+                            const response = await fetch(`${API_BASE}/prompts/reload`, {
+                                method: 'POST'
+                            });
+
+                            const result = await response.json();
+
+                            if (response.ok) {
+                                await loadPromptContent();
+                                ElMessage.success('提示词重载成功');
+                            } else {
+                                ElMessage.error('重载失败: ' + result.message);
+                            }
+                        } catch (error) {
+                            ElMessage.error('重载失败: ' + error.message);
+                        }
+                    },
+
+                    testPrompt: async () => {
+                        try {
+                            const response = await fetch(`${API_BASE}/test/prompt/${selectedPromptType.value}`);
+                            const result = await response.json();
+
+                            if (response.ok) {
+                                ElMessageBox.alert(
+                                    `提示词测试成功\n版本: ${result.version}\n长度: ${result.length}字符`,
+                                    '测试结果',
+                                    { type: 'success' }
+                                );
+                            } else {
+                                ElMessage.error('测试失败: ' + result.message);
+                            }
+                        } catch (error) {
+                            ElMessage.error('测试失败: ' + error.message);
+                        }
+                    }
+                };
+
+                // 生命周期
+                onMounted(async () => {
+                    // 初始化时加载提示词内容
+                    await methods.loadPromptContent();
+                });
+
+                return {
+                    // 响应式数据
+                    activeTab,
+                    reportType,
+                    companyName,
+                    fileList,
+                    isProcessing,
+                    showStatus,
+                    currentStep,
+                    progress,
+                    progressStatus,
+                    statusMessage,
+                    hasError,
+                    extractedData,
+                    feishuRecordId,
+                    selectedPromptType,
+                    currentPromptContent,
+                    editingPromptContent,
+                    isEditing,
+                    promptVersions,
+                    lastUpdated,
+
+                    // 计算属性
+                    canProcess,
+                    formattedJson,
+                    dataSummary,
+
+                    // 方法
+                    updateStatus,
+                    onReportTypeChange,
+                    handleFileChange,
+                    ...methods
+                };
+            }
+        }).use(ElementPlus).mount('#app');
+    </script>
+</body>
+</html>

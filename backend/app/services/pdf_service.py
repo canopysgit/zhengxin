@@ -220,7 +220,8 @@ class PDFProcessor:
         chinese_chars = sum(1 for char in text if '\u4e00' <= char <= '\u9fff')
         chinese_ratio = chinese_chars / char_count if char_count > 0 else 0
 
-        if chinese_ratio < 0.1:
+        # 降低中文字符比例要求，征信报告可能包含大量数字和英文
+        if chinese_ratio < 0.05:
             issues.append("中文字符比例较低，可能存在编码问题")
             suggestions.append("检查PDF文件编码格式")
 
@@ -230,14 +231,16 @@ class PDFProcessor:
             issues.append("空白字符比例过高")
             suggestions.append("可能需要文本清理处理")
 
-        # 评分逻辑
+        # 评分逻辑 - 降低要求，确保能提取到基本内容
         score = 0
-        if char_count > 100:
+        if char_count > 50:  # 降低字符数要求
             score += 30
-        if word_count > 50:
+        if word_count > 20:  # 降低词数要求
             score += 30
-        if chinese_ratio > 0.3:
+        if chinese_ratio > 0.05:  # 大幅降低中文比例要求
             score += 40
+        elif char_count > 200:  # 如果内容足够多，即使中文少也给分
+            score += 20
 
         # 确定质量等级
         if score >= 80:
